@@ -1031,6 +1031,9 @@ func rabotaSluzhby(vneshniy context.Context, papka, putZhurnala string, sTreem b
 	go s.SleditZaZhurnalami(ctx, sluzhba.ShagSlezhkiZaZhurnalami)
 	// Записи с полями из журнала ядра: тем же ctx, что и остальная слежка.
 	go s.SleditZaYadrom(ctx, sluzhba.ShagChteniyaYadra)
+	// Сон машины: после пробуждения фоновые дела ждут готовую сеть, а отказы
+	// «сеть недоступна» до неё не в счёт (internal/sluzhba/gotovnost_seti.go).
+	go s.SleditZaSnom(ctx)
 	// Раз в минуту копия спрашивает у ядра его счётчики и копит СВОЙ расход:
 	// сервер считает трафик по ключу доступа, а под ключом ходит ещё и
 	// телефон — сколько прогнал именно этот компьютер, знает только он сам.
