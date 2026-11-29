@@ -2059,8 +2059,8 @@ type otvetSostoyaniya struct {
 	// входа домой нет или сейчас он не нужен (ядро стоит, например дома).
 	DomStroka string `json:"dom_stroka,omitempty"`
 	// DomKlyuch — отпечаток своего открытого ключа WireGuard («AB12 CD34 EF56 GH78»,
-	// dom.Otpechatok), пока ключ ждёт подтверждения и после: владелец сети
-	// сверяет его глазами с панелью. Пусто — ключ серверу ещё не дошёл.
+	// dom.Otpechatok), только пока ключ ждёт подтверждения: владелец сети
+	// сверяет его глазами с панелью. Подтверждён или не дошёл — пусто.
 	DomKlyuch string `json:"dom_klyuch,omitempty"`
 }
 
@@ -2307,7 +2307,7 @@ func (s *Sluzhba) sostoyanie(w http.ResponseWriter, r *http.Request) {
 	o.ZhurnalyOtpravkaKogda = s.Nastroyki.KogdaOtpravlyaliZhurnaly()
 	o.DomStroka = s.domStroka()
 	if s.dom != nil {
-		o.DomKlyuch = s.dom.klyuch.OtpechatokPrinyatogo()
+		o.DomKlyuch = s.dom.klyuch.OtpechatokZhdushchego()
 	}
 	otdat(w, o, nil)
 }

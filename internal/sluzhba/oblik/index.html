@@ -3060,7 +3060,7 @@ function oplataNaKarte(s) {
 }
 
 // Блок «Оплата» в шторке «Подписка»: срок, «249 ₽ в месяц», «Оплата
-// проверяется», «Оплатить» (всегда), история «ДД.ММ.ГГГГ · 249 ₽ · до ДД.ММ».
+// проверяется», «Оплатить» (кроме бессрочной), история «ДД.ММ.ГГГГ · 249 ₽ · до ДД.ММ».
 function narisovatBlokOplaty() {
   const o = oplata;
   $("podp-oplata").hidden = !o.est;
@@ -3074,8 +3074,12 @@ function narisovatBlokOplaty() {
     $("podp-sostoyanie").textContent = srok;
     $("podp-sostoyanie").className = "ryad-znachenie" + (oplataZametno(o) ? " trevoga" : "");
   }
-  $("podp-oplata-cena").textContent = o.cena ? o.cena + " ₽ в месяц" : "";
+  // Без срока (бессрочно) и без ждущей заявки платить нечего — ни цены, ни
+  // «Оплатить» (как Box, OplataEkran.kt; слово владельца 28.11).
+  const nechego = !o.srok_unix && !o.zhdet && o.srok !== "konchilsya";
+  $("podp-oplata-cena").textContent = o.cena && !nechego ? o.cena + " ₽ в месяц" : "";
   const kn = $("podp-oplatit");
+  kn.hidden = nechego;
   kn.textContent = o.zhdet ? "Оплата проверяется" : "Оплатить";
   kn.className = "oplata-deystvie" + (o.zhdet ? " zhdet" : "");
   kn.disabled = !!o.zhdet;

@@ -341,19 +341,19 @@ func TestOtpechatokKlyucha(t *testing.T) {
 	if !vid.MatchString(Otpechatok(k.Pub)) || !strings.HasPrefix(k.Pub, strings.ReplaceAll(Otpechatok(k.Pub), " ", "")) {
 		t.Fatalf("отпечаток %q не по виду ключа %s", Otpechatok(k.Pub), k.Pub)
 	}
-	if h.OtpechatokPrinyatogo() != "" {
+	if h.OtpechatokZhdushchego() != "" {
 		t.Fatal("отпечаток до отправки ключа")
 	}
 	h.Otmetit(k.Pub, SostZhdet, 1)
-	if h.OtpechatokPrinyatogo() != Otpechatok(k.Pub) {
+	if h.OtpechatokZhdushchego() != Otpechatok(k.Pub) {
 		t.Fatal("нет отпечатка, пока ключ ждёт подтверждения")
 	}
 	h.Otmetit(k.Pub, SostPodtverzhden, 1)
-	if h.OtpechatokPrinyatogo() != Otpechatok(k.Pub) {
-		t.Fatal("нет отпечатка после подтверждения")
+	if h.OtpechatokZhdushchego() != "" {
+		t.Fatal("отпечаток остался после подтверждения")
 	}
 	h.Otmetit(k.Pub, SostOtozvan, -1)
-	if h.OtpechatokPrinyatogo() != "" {
+	if h.OtpechatokZhdushchego() != "" {
 		t.Fatal("отпечаток отозванного ключа")
 	}
 }

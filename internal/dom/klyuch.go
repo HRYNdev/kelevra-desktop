@@ -288,12 +288,13 @@ func Otpechatok(pub string) string {
 	return pub[0:4] + " " + pub[4:8] + " " + pub[8:12] + " " + pub[12:16]
 }
 
-// OtpechatokPrinyatogo — отпечаток ключа, который сервер уже принял (ждёт
-// подтверждения или подтверждён); пусто — ключ ещё не дошёл.
-func (h *Hranilishche) OtpechatokPrinyatogo() string {
+// OtpechatokZhdushchego — отпечаток ключа, который сервер принял и который
+// ждёт подтверждения владельца сети: только тогда его нужно сверять глазами.
+// Подтверждён, отозван, не дошёл — пусто (карточки в окне нет).
+func (h *Hranilishche) OtpechatokZhdushchego() string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.k == nil || h.z.Otpravlen != h.k.Pub || h.z.Sostoyanie == SostOtozvan {
+	if h.k == nil || h.z.Otpravlen != h.k.Pub || h.z.Sostoyanie != SostZhdet {
 		return ""
 	}
 	return Otpechatok(h.k.Pub)
