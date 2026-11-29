@@ -38,6 +38,8 @@ package avtorezhim
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
 	"net"
 	"strings"
@@ -444,7 +446,16 @@ func (a *Avtorezhim) Zahod(ctx context.Context, estSet bool, dovereno bool) (nab
 	// Шлюз спрашивается ПЕРВЫМ и, когда он прочитан, закрывает вопрос: ни
 	// один DNS-запрос в этот заход не уходит. Так убирается целый класс бед,
 	// в котором зонд мерил наш собственный туннель вместо сети вокруг.
-	if maki, err := a.makiShlyuzov(); err == nil {
+	maki, err := a.makiShlyuzov()
+	var nepolno *NeVseShlyuzy
+	if errors.As(err, &nepolno) {
+		if reshen, _ := VerdiktPoShlyuzam(maki, true, a.domashnieShlyuzy()); reshen {
+			err = nil // домашний среди прочитанных — молчащие не важны
+		} else {
+			err = fmt.Errorf("прочитаны %s, домашнего среди них нет, а %w — номерам не верю", strings.Join(maki, ", "), err)
+		}
+	}
+	if err == nil {
 		doma := EstDomashniyShlyuz(maki, a.domashnieShlyuzy())
 		a.sbrositSlepotu()
 		// В журнал идут ВСЕ прочитанные номера, а не тот, что решил вопрос.

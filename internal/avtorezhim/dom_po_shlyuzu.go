@@ -2,6 +2,7 @@ package avtorezhim
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -112,3 +113,57 @@ func (a *Avtorezhim) makiShlyuzov() ([]string, error) {
 // errShlyuzNeChitaetsya — «читать шлюз некому». Отдельная ошибка, чтобы её
 // было видно в журнале как настройку, а не как сбой сети.
 var errShlyuzNeChitaetsya = errors.New("чтение шлюза не подключено")
+
+// errSosedBezAdresa — строка соседа в таблице есть, а аппаратный номер в ней
+// нулевой: Windows ещё разрешает адрес (после сна, после смены сети).
+var errSosedBezAdresa = errors.New("адрес соседа ещё не разрешён (нули)")
+
+// nulevoyMak — номер из одних нулей: «записи ещё нет», а не номер шлюза.
+func nulevoyMak(b []byte) bool {
+	for _, x := range b {
+		if x != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// NeVseShlyuzy — номера части шлюзов прочитаны, части нет. Возвращается
+// ВМЕСТЕ с прочитанными номерами.
+//
+// Зачем. ПК 01-6 (журналы 18.10–28.11.2026): сразу после сна или старта
+// домашний Wi-Fi ещё без соседа в ARP, а виртуальный адаптер (Radmin VPN,
+// 02:00:00:00:51:00) уже отвечает. Прежде читался только он — «не домашний»,
+// туннель вверх, через 1–3 с роутер виден — «дома», туннель вниз, а
+// следующий старт ядра падал на занятом адаптере. Пока не прочитаны все
+// шлюзы, «не дома» по номерам не выносится (см. Avtorezhim.Zahod).
+type NeVseShlyuzy struct {
+	Bedy []string
+}
+
+func (e *NeVseShlyuzy) Error() string {
+	return "не все шлюзы опознаны: " + strings.Join(e.Bedy, "; ")
+}
+
+// itogChteniya — общий итог чтения шлюзов для обеих платформ: ни одного —
+// ошибка без номеров; часть — номера и *NeVseShlyuzy; все — номера.
+func itogChteniya(maki, bedy []string) ([]string, error) {
+	if len(maki) == 0 {
+		return nil, fmt.Errorf("ни один шлюз не опознан: %s", strings.Join(bedy, "; "))
+	}
+	if len(bedy) > 0 {
+		return maki, &NeVseShlyuzy{Bedy: bedy}
+	}
+	return maki, nil
+}
+
+// VerdiktPoShlyuzam — решён ли вопрос «дома ли» прочитанными номерами.
+// Домашний среди прочитанных — дома, сколько бы шлюзов ни молчало. Не
+// найден, но часть шлюзов не прочитана (nepolno) — не решён: молчащий может
+// оказаться домашним роутером, которому после сна ещё не ответил ARP.
+func VerdiktPoShlyuzam(maki []string, nepolno bool, domashnie []string) (reshen, doma bool) {
+	if EstDomashniyShlyuz(maki, domashnie) {
+		return true, true
+	}
+	return !nepolno, false
+}

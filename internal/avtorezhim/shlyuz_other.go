@@ -36,10 +36,7 @@ func MakiShlyuzov() ([]string, error) {
 		}
 		maki = append(maki, mak)
 	}
-	if len(maki) == 0 {
-		return nil, fmt.Errorf("ни один шлюз не опознан: %s", strings.Join(bedy, "; "))
-	}
-	return maki, nil
+	return itogChteniya(maki, bedy)
 }
 
 // shlyuzyIzTablicyMarshrutov — ВСЕ маршруты по умолчанию (Destination 0) не
