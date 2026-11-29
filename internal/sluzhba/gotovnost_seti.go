@@ -164,6 +164,13 @@ func (s *Sluzhba) SleditZaSnom(ctx context.Context) {
 			} else if ctx.Err() == nil {
 				log.Printf("сон: машина проснулась, сеть не готова и через %s — дальше как есть", okruglit(skolko))
 			}
+			// Пока ждали, тик мог остаться в канале с давней отметкой: следующий
+			// круг принял бы его за новый сон (вторая строка «готова через 0s»).
+			t.Reset(shagSlezhkiSna)
+			select {
+			case <-t.C:
+			default:
+			}
 			proshlyy = time.Now()
 		}
 	}

@@ -1065,7 +1065,12 @@
     margin-top:16px; padding:14px 0; text-align:center; font-size:15px; font-weight:500; color:var(--tihiy);
   }
   .oplata-soobshchenie { margin-top:8px; text-align:center; font-size:13px; color:var(--tihiy); }
+  .oplata-soobshchenie { overflow-wrap:anywhere; }
   .oplata-soobshchenie.beda-tekst { color:var(--beda); }
+  .oplata-soobshchenie.zhdem-tekst { color:var(--zhdem); }
+  .oplata-soobshchenie.norma-tekst { color:var(--norma); }
+  #oplata-itog { margin-top:16px; margin-bottom:-8px; }
+  #podp-oplata-itog { margin-top:8px; text-align:left; }
   /* Блок «Оплата» в шторке «Подписка» (только платящим): срок, цена, «Оплатить»,
      история подтверждённых оплат строками карточки. */
   .ryad-znachenie.trevoga { color:var(--zhdem); }
@@ -1316,6 +1321,7 @@
             <span class="ryad-podpis" id="podp-oplata-cena"></span>
             <button class="oplata-deystvie" id="podp-oplatit" type="button">Оплатить</button>
           </div>
+          <div class="oplata-soobshchenie" id="podp-oplata-itog" hidden></div>
           <div class="podp-istoriya" id="podp-istoriya" hidden>
             <span class="ryad-metka">История</span>
             <div id="podp-istoriya-spisok"></div>
@@ -1394,9 +1400,9 @@
             <button class="oplata-kopir" id="oplata-kopir-nomer" type="button" aria-label="Копировать"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg></button>
           </div>
         </div>
+        <div class="oplata-soobshchenie" id="oplata-itog" hidden></div>
         <button class="glavnaya" id="oplata-oplatil" type="button">Я оплатил</button>
         <div class="oplata-zhdet" id="oplata-zhdet" hidden>Оплата проверяется</div>
-        <div class="oplata-soobshchenie" id="oplata-itog" hidden></div>
       </div>
     </div>
 
@@ -2226,7 +2232,9 @@ function narisovatPodpisku(s) {
     // говорится словом, а не краской.
     sost.textContent = s.podpiska_aktivna ? "Активна" : "Приостановлена";
     sost.className = "ryad-znachenie";
-    const tekst = zametkaPodpiski(s);
+    // Срок оплаты уже в строке состояния — вторую дату (из сведений подписки,
+    // по UTC) не пишем: только трафик.
+    const tekst = zametkaPodpiski(oplata.est && oplata.srok_unix ? {...s, do_unix: 0} : s);
     zametka.textContent = tekst;
     zametka.hidden = !tekst;
   } else {
@@ -3030,6 +3038,17 @@ function oplataSrokNaKarte(o) {
   if (!o.srok_unix) return "";
   return (o.srok === "skoro" ? "Подписка до " : "Оплачено до ") + oplataData(o.srok_unix);
 }
+// Итог заявки словами (как Box: «Оплата не найдена»); пока заявка ждёт — молчим.
+// «Уже отправлено» про закрытую заявку не говорим: принята или отклонена — у
+// человека уже есть ответ.
+function oplataItog(o) {
+  if (!o.est || o.zhdet) return {tekst: "", klass: ""};
+  if (o.otpravka === "net_svyazi") return {tekst: "Нет связи с сервером", klass: " beda-tekst"};
+  if (o.prinyata) return {tekst: "Оплата принята", klass: " norma-tekst"};
+  if (o.otkaz) return {tekst: "Оплата не найдена", klass: " zhdem-tekst"};
+  if (o.otpravka === "uzhe") return {tekst: "Уже отправлено", klass: ""};
+  return {tekst: "", klass: ""};
+}
 function oplataZametno(o) { return o.est && (o.srok === "skoro" || o.srok === "konchilsya"); }
 function oplataStrokaNuzhna(o) { return o.est && (!!o.zhdet || oplataZametno(o)); }
 
@@ -3064,6 +3083,7 @@ function oplataNaKarte(s) {
 function narisovatBlokOplaty() {
   const o = oplata;
   $("podp-oplata").hidden = !o.est;
+  if (!o.est) $("podp-oplata-itog").hidden = true;
   const istoriya = o.est && Array.isArray(o.istoriya) ? o.istoriya.filter(z => z && z.data_unix).slice(0, 3) : [];
   $("podp-istoriya").hidden = !istoriya.length;
   if (!o.est) return;
@@ -3083,6 +3103,10 @@ function narisovatBlokOplaty() {
   kn.textContent = o.zhdet ? "Оплата проверяется" : "Оплатить";
   kn.className = "oplata-deystvie" + (o.zhdet ? " zhdet" : "");
   kn.disabled = !!o.zhdet;
+  const pit = $("podp-oplata-itog"), it = oplataItog(o);
+  pit.textContent = it.tekst;
+  pit.hidden = !it.tekst;
+  pit.className = "oplata-soobshchenie" + it.klass;
   const spisok = $("podp-istoriya-spisok");
   spisok.textContent = "";
   for (const z of istoriya) {
@@ -3116,11 +3140,10 @@ function narisovatShtorkuOplaty() {
   $("oplata-oplatil").hidden = !!o.zhdet;
   $("oplata-oplatil").disabled = o.otpravka === "idet";
   $("oplata-zhdet").hidden = !o.zhdet;
-  const itog = $("oplata-itog");
-  const slova = {uzhe: "Уже отправлено", net_svyazi: "Нет связи с сервером"};
-  itog.textContent = o.zhdet ? "" : (slova[o.otpravka] || "");
-  itog.hidden = !itog.textContent;
-  itog.className = "oplata-soobshchenie" + (o.otpravka === "net_svyazi" ? " beda-tekst" : "");
+  const itog = $("oplata-itog"), it = oplataItog(o);
+  itog.textContent = it.tekst;
+  itog.hidden = !it.tekst;
+  itog.className = "oplata-soobshchenie" + it.klass;
 }
 
 function prinyatOplatu(d) {
@@ -3140,8 +3163,8 @@ async function obnovitOplatu(sila) {
 
 function zabytOtpravku() {
   $("oplata-ssylka-beda").hidden = true;
-  if (oplata.otpravka && oplata.otpravka !== "idet") {
-    oplata = {...oplata, otpravka: ""};
+  if ((oplata.otpravka && oplata.otpravka !== "idet") || oplata.prinyata) {
+    oplata = {...oplata, otpravka: oplata.otpravka === "idet" ? "idet" : "", prinyata: false};
     narisovatShtorkuOplaty();
   }
   api("oplata?zabyt=1").catch(() => {});
