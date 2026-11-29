@@ -81,6 +81,11 @@ type nablyudatelYadra struct {
 	// spravochnik — «адрес → имя сайта» у служебного порта ядра. nil, если
 	// ядра нет: тогда отказы пишутся по адресу, как было до 11.09.2026.
 	spravochnik *yadro.Imena
+
+	// bezSeti — служба ждёт сеть после сна (gotovnost_seti.go): отказ «сеть
+	// недоступна» сейчас значит «у машины ещё нет сети», а не беду туннеля, и
+	// в долю отказов не идёт. nil — считать всё.
+	bezSeti func() bool
 }
 
 // SleditZaYadrom крутит чтение журнала ядра, пока живёт служба.
@@ -104,6 +109,7 @@ func (s *Sluzhba) SleditZaYadrom(ctx context.Context, shag time.Duration) {
 	if s.Yadro != nil {
 		n.spravochnik = yadro.NovyeImena(s.Yadro)
 	}
+	n.bezSeti = s.zhurnalBezSeti
 	n.nachat(time.Now())
 	s.slezhkaYadra.Store(n)
 	defer s.slezhkaYadra.CompareAndSwap(n, nil)
@@ -304,6 +310,9 @@ func (n *nablyudatelYadra) uchest(stroka string) {
 	}
 	s := zapisi.Razobrat(stroka)
 	switch {
+	case s.Otkaz && s.Kod == "set_nedostupna" && n.bezSeti != nil && n.bezSeti():
+		// После сна, пока сети нет (ноут 11-2, 24.11.2026: 1241 таких за
+		// журнал): не отказ туннеля — ни в счёт, ни в записи.
 	case s.Otkaz:
 		n.otkazy++
 		if s.ShumV6() {

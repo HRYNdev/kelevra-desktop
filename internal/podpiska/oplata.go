@@ -3,7 +3,7 @@ package podpiska
 // Оплата подписки (KelevraServer docs/OPLATA.md): тот же хост и та же база
 // профиля, что у /info:
 //
-//	GET  <база>/oplata   -> {"platit": false} либо {"platit": true, "cena", "ssylka", "nomer", "srok", "zhdet", "istoriya"}
+//	GET  <база>/oplata   -> {"platit": false} либо {"platit": true, "cena", "ssylka", "nomer", "srok", "zhdet", "otkaz", "istoriya"}
 //	POST <база>/oplatil  -> то же (zhdet: true); чаще раза в 10 минут — 429
 //
 // где база — https://<дверь>/k/<код> или /u/<ключ>. Неизвестный код и
@@ -36,6 +36,9 @@ type Oplata struct {
 	SrokUnix int64 `json:"srok_unix"`
 	// Zhdet — «Я оплатил» нажато, срок ещё не продлён.
 	Zhdet bool `json:"zhdet"`
+	// Otkaz — последняя заявка закрыта отказом, новой нет (до следующего «Я
+	// оплатил»); при ждущей заявке всегда false. Старый сервер поля не шлёт.
+	Otkaz bool `json:"otkaz,omitempty"`
 	// Istoriya — подтверждённые оплаты, свежие первыми; nil — нет или не прислана.
 	Istoriya []ZapisOplaty `json:"istoriya,omitempty"`
 }
@@ -76,6 +79,7 @@ func RazobratOplatu(telo []byte) (*Oplata, error) {
 		Nomer  *string  `json:"nomer"`
 		Srok   *string  `json:"srok"`
 		Zhdet  bool     `json:"zhdet"`
+		Otkaz  bool     `json:"otkaz"`
 	}
 	// Поле неожиданного вида не роняет ответ целиком: разбираем по одному.
 	razobrat := func(k string, v any) { _ = json.Unmarshal(syroe[k], v) }
@@ -88,9 +92,10 @@ func RazobratOplatu(telo []byte) (*Oplata, error) {
 	razobrat("nomer", &d.Nomer)
 	razobrat("srok", &d.Srok)
 	razobrat("zhdet", &d.Zhdet)
+	razobrat("otkaz", &d.Otkaz)
 	var istoriya []json.RawMessage
 	razobrat("istoriya", &istoriya)
-	o := &Oplata{Platit: true, Zhdet: d.Zhdet, Istoriya: razobratIstoriyu(istoriya)}
+	o := &Oplata{Platit: true, Zhdet: d.Zhdet, Otkaz: d.Otkaz && !d.Zhdet, Istoriya: razobratIstoriyu(istoriya)}
 	if d.Cena != nil && *d.Cena > 0 && *d.Cena < 1e9 {
 		o.Cena = int(*d.Cena)
 	}

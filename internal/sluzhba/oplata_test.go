@@ -212,3 +212,27 @@ func TestNapominanieOplaty(t *testing.T) {
 		t.Fatalf("ждущая заявка: %+v n=%d", o2, n.Load())
 	}
 }
+
+func TestOplataPrimenitPrinyataIOtkaz(t *testing.T) {
+	var o oplataSost
+	o.otpravka = "uzhe"
+	o.info = &podpiska.Oplata{Platit: true, Zhdet: true, SrokUnix: 100}
+	o.primenit(&podpiska.Oplata{Platit: true, SrokUnix: 200})
+	if !o.prinyata || o.otpravka != "" {
+		t.Fatalf("продление ждущей заявки: prinyata=%v otpravka=%q", o.prinyata, o.otpravka)
+	}
+	// Новая заявка сбрасывает «принята».
+	o.primenit(&podpiska.Oplata{Platit: true, Zhdet: true, SrokUnix: 200})
+	if o.prinyata {
+		t.Fatal("ждущая заявка: «принята» снимается")
+	}
+	// Отказ держится, пока срок не вырос.
+	o.primenit(&podpiska.Oplata{Platit: true, Otkaz: true, SrokUnix: 200})
+	if !o.info.Otkaz || o.prinyata {
+		t.Fatalf("отказ без продления: %+v prinyata=%v", o.info, o.prinyata)
+	}
+	o.primenit(&podpiska.Oplata{Platit: true, Otkaz: true, SrokUnix: 300})
+	if o.info.Otkaz {
+		t.Fatal("срок вырос — отказа нет")
+	}
+}

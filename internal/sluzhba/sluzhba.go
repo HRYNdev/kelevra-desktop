@@ -407,6 +407,13 @@ type Sluzhba struct {
 	// машине проверяющего настоящий туннель.
 	adapterZhivDlyaStenda tunnel.Adapter
 
+	// ubratOsirotevshieDlyaStenda — точка подмены tunnel.UbratOsirotevshie
+	// (уборка не подключённых устройств Wintun перед стартом ядра). nil в бою.
+	ubratOsirotevshieDlyaStenda func(imena []string) ([]string, error)
+
+	// gotovnost — готова ли сеть после сна (gotovnost_seti.go).
+	gotovnost gotovnostSeti
+
 	// zashchitaPodnyataDlyaStenda — точка подмены zashchitaPodnyata(). nil в бою.
 	//
 	// Настоящая поднятость смотрит на живое ядро, а на стенде его нет и быть
@@ -2052,8 +2059,8 @@ type otvetSostoyaniya struct {
 	// входа домой нет или сейчас он не нужен (ядро стоит, например дома).
 	DomStroka string `json:"dom_stroka,omitempty"`
 	// DomKlyuch — отпечаток своего открытого ключа WireGuard («AB12 CD34 EF56 GH78»,
-	// dom.Otpechatok), пока ключ ждёт подтверждения и после: владелец сети
-	// сверяет его глазами с панелью. Пусто — ключ серверу ещё не дошёл.
+	// dom.Otpechatok), только пока ключ ждёт подтверждения: владелец сети
+	// сверяет его глазами с панелью. Подтверждён или не дошёл — пусто.
 	DomKlyuch string `json:"dom_klyuch,omitempty"`
 }
 
@@ -2300,7 +2307,7 @@ func (s *Sluzhba) sostoyanie(w http.ResponseWriter, r *http.Request) {
 	o.ZhurnalyOtpravkaKogda = s.Nastroyki.KogdaOtpravlyaliZhurnaly()
 	o.DomStroka = s.domStroka()
 	if s.dom != nil {
-		o.DomKlyuch = s.dom.klyuch.OtpechatokPrinyatogo()
+		o.DomKlyuch = s.dom.klyuch.OtpechatokZhdushchego()
 	}
 	otdat(w, o, nil)
 }
@@ -2957,6 +2964,9 @@ func (s *Sluzhba) podnyatZashchituRaz(ctx context.Context) error {
 		zanyatoe := s.kartina.TunImya
 		s.zamok.Unlock()
 		_ = s.Yadro.Ostanovit() // ядро могло не умереть, а зависнуть на таймауте
+		// Остановленное ядро могло оставить сироту своего имени, а прошлая
+		// уборка — не справиться: убираем ещё раз, соседние имена тоже.
+		s.ubratOsirotevshieAdaptery(imyaIzProfilya)
 		novoe, zanyaty := tunnel.OboytiZanyatoe(zanyatoe, s.adapterZhivDlyaStenda)
 		if novoe == "" {
 			log.Printf("ядро не создало сетевой адаптер %q, и все соседние имена тоже заняты (%s)",
@@ -3104,6 +3114,7 @@ func (s *Sluzhba) podobratImyaAdaptera(vybor konfig.Vybor) (konfig.Vybor, error)
 	izProfilya := s.kartina.TunImya
 	s.zamok.Unlock()
 
+	s.ubratOsirotevshieAdaptery(izProfilya)
 	podbor := tunnel.SvobodnoeImya(izProfilya, s.srokOsvobozhdeniya(), s.adapterZhivDlyaStenda)
 	if slova := podbor.Slovami(); slova != "" {
 		log.Printf("%s", slova)
@@ -3134,6 +3145,30 @@ func (s *Sluzhba) podobratImyaAdaptera(vybor konfig.Vybor) (konfig.Vybor, error)
 			strings.Join(podbor.Zanyaty, ", "))
 		return vybor, otkazPodyoma{OshibkaAdapterZanyat,
 			fmt.Errorf("заняты имена адаптера: %s", strings.Join(podbor.Zanyaty, ", "))}
+	}
+}
+
+// ubratOsirotevshieAdaptery — перед стартом ядра убрать не подключённые
+// устройства Wintun с GUID наших имён (имя профиля и соседние): ядро не
+// создаёт адаптер, пока такое устройство записано в системе (ПК 01-6,
+// 18–28.11.2026; разбор — internal/tunnel/osirotevshie.go). Подключённые не
+// трогаются: их может держать живое ядро. Не вышло — прежний путь: подбор
+// соседнего имени и повторы на нём.
+func (s *Sluzhba) ubratOsirotevshieAdaptery(imya string) {
+	imena := tunnel.NashiImena(imya)
+	if len(imena) == 0 {
+		return
+	}
+	ubrat := tunnel.UbratOsirotevshie
+	if s.ubratOsirotevshieDlyaStenda != nil {
+		ubrat = s.ubratOsirotevshieDlyaStenda
+	}
+	ubrany, err := ubrat(imena)
+	if len(ubrany) > 0 {
+		log.Printf("убраны осиротевшие устройства туннеля (%d): %s", len(ubrany), strings.Join(ubrany, ", "))
+	}
+	if err != nil {
+		log.Printf("осиротевшие устройства туннеля убрать не вышло (%v) — при отказе ядра возьму соседнее имя", err)
 	}
 }
 

@@ -9,7 +9,6 @@ import (
 	"net"
 	"time"
 
-	"github.com/HRYNdev/kelevra-desktop/internal/avtorezhim"
 	"github.com/HRYNdev/kelevra-desktop/internal/obnovlenie"
 	"github.com/HRYNdev/kelevra-desktop/internal/podpiska"
 )
@@ -252,6 +251,9 @@ type fonovoeDelo struct {
 	sdelat func(ctx context.Context) error
 	// zhdatSet — подождать сеть после сна; false — не дождались. nil — не ждать.
 	zhdatSet func(ctx context.Context) (bool, time.Duration)
+	// setNeGotova — сон замечен не этим делом, а службой (SleditZaSnom), и
+	// она ещё ждёт сеть: тогда и это дело сперва ждёт. nil — не спрашивать.
+	setNeGotova func() bool
 	// periodSeychas — период, который действует сейчас (пульт мог его сменить);
 	// сверяется после каждого тика, новый вступает со следующего цикла. nil —
 	// период постоянный.
@@ -301,6 +303,9 @@ func (d fonovoeDelo) krutit(ctx context.Context) {
 	stupen := 0
 	var povtor <-chan time.Time // nil — повтора не назначено, select его не слушает
 	popytka := func(posleSna bool) {
+		if !posleSna && d.setNeGotova != nil && d.setNeGotova() {
+			posleSna = true
+		}
 		if posleSna && d.zhdatSet != nil {
 			if est, skolko := d.zhdatSet(ctx); est {
 				log.Printf("%s: машина проснулась, сеть появилась через %s", d.imya, okruglit(skolko))
@@ -392,15 +397,12 @@ func (s *Sluzhba) delo(imya string, period time.Duration, sdelat func(context.Co
 		imya:   imya,
 		period: period,
 		sdelat: sdelat,
+		// Готовность — не только шлюз, но и проба мимо ядра (gotovnost_seti.go):
+		// шлюз Windows отдаёт сразу после сна, а сеть через него ещё не идёт.
 		zhdatSet: func(ctx context.Context) (bool, time.Duration) {
-			est := s.estSetDlyaStenda
-			if est == nil {
-				est = avtorezhim.EstShlyuz
-			}
-			nachalo := time.Now()
 			srok := s.pult.Dlitelnost("set.ozhidanie_posle_sna_s", time.Second, srokOzhidaniyaSeti)
-			ok := dozhdatsyaSeti(ctx, est, srok, shagOzhidaniyaSeti, time.After)
-			return ok, time.Since(nachalo)
+			return s.zhdatSetPosleSna(ctx, srok)
 		},
+		setNeGotova: s.zhdutSet,
 	}
 }

@@ -185,3 +185,18 @@ func TestOplataIOplatilNaDveri(t *testing.T) {
 		t.Fatalf("502: %v", err)
 	}
 }
+
+func TestRazobratOplatuOtkaz(t *testing.T) {
+	o, err := RazobratOplatu([]byte(`{"platit":true,"cena":249,"zhdet":false,"otkaz":true}`))
+	if err != nil || !o.Otkaz {
+		t.Fatalf("отказ не прочитан: %+v %v", o, err)
+	}
+	o, _ = RazobratOplatu([]byte(`{"platit":true,"zhdet":true,"otkaz":true}`))
+	if o.Otkaz {
+		t.Fatal("при ждущей заявке отказа нет")
+	}
+	o, _ = RazobratOplatu([]byte(`{"platit":true,"zhdet":false}`))
+	if o.Otkaz {
+		t.Fatal("старый сервер поля не шлёт — отказа нет")
+	}
+}

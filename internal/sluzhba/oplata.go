@@ -42,6 +42,15 @@ type oplataSost struct {
 	neUmeet string
 	// otpravka — итог «Я оплатил»: "" | "idet" | "uzhe" | "net_svyazi".
 	otpravka string
+	// srokPriOtkaze — срок, при котором увидели отказ; вырос — отказа нет
+	// (владелец продлил руками, а последняя запись у сервера всё ещё «отказ»;
+	// как Box, bezStarogoOtkaza). 0 — отказа не видели.
+	srokPriOtkaze int64
+	// prinyata — заявка закрылась продлением (zhdet true -> false, срок вырос):
+	// окно говорит «Оплата принята», пока шторку не закроют, не подадут новую
+	// заявку или не пройдёт prinyataSrok.
+	prinyata   bool
+	prinyataDo time.Time
 	// opros — один заход за раз (второй окно получает прежнее).
 	opros sync.Mutex
 }
@@ -54,8 +63,12 @@ type otvetOplaty struct {
 	Nomer    string `json:"nomer,omitempty"`
 	SrokUnix int64  `json:"srok_unix,omitempty"`
 	// Srok — "obychnyj" | "skoro" | "konchilsya" (podpiska.SostoyanieSroka).
-	Srok     string `json:"srok,omitempty"`
-	Zhdet    bool   `json:"zhdet,omitempty"`
+	Srok  string `json:"srok,omitempty"`
+	Zhdet bool   `json:"zhdet,omitempty"`
+	// Otkaz — последняя заявка закрыта отказом, новой нет.
+	Otkaz bool `json:"otkaz,omitempty"`
+	// Prinyata — ждущая заявка закрылась продлением.
+	Prinyata bool   `json:"prinyata,omitempty"`
 	Otpravka string `json:"otpravka,omitempty"`
 	// Istoriya — подтверждённые оплаты, свежие первыми.
 	Istoriya []podpiska.ZapisOplaty `json:"istoriya,omitempty"`
@@ -80,7 +93,8 @@ func (s *Sluzhba) otvetOplatySeychas() otvetOplaty {
 	i := o.info
 	return otvetOplaty{
 		Est: true, Cena: i.Cena, Ssylka: i.Ssylka, Nomer: i.Nomer, SrokUnix: i.SrokUnix,
-		Srok: podpiska.SostoyanieSroka(i.SrokUnix, time.Now()), Zhdet: i.Zhdet, Otpravka: o.otpravka,
+		Srok: podpiska.SostoyanieSroka(i.SrokUnix, time.Now()), Zhdet: i.Zhdet, Otkaz: i.Otkaz,
+		Prinyata: o.prinyata && time.Now().Before(o.prinyataDo), Otpravka: o.otpravka,
 		Istoriya: i.Istoriya,
 	}
 }
@@ -97,6 +111,7 @@ func (s *Sluzhba) obnovitOplatu(ctx context.Context, sila, fon bool) {
 	o.zamok.Lock()
 	if baza != o.baza {
 		o.info, o.baza, o.kogda, o.otpravka = nil, baza, time.Time{}, ""
+		o.prinyata, o.srokPriOtkaze = false, 0
 	}
 	shag := podpiska.ShagOprosaOplaty(o.info != nil && o.info.Zhdet)
 	if fon {
@@ -117,7 +132,7 @@ func (s *Sluzhba) obnovitOplatu(ctx context.Context, sila, fon bool) {
 	var koda *podpiska.OshibkaKoda
 	switch {
 	case err == nil:
-		o.info, o.kogda = platyashchemu(info), time.Now()
+		o.primenit(info)
 	case errors.As(err, &koda):
 		o.info, o.kogda = nil, time.Now()
 	case errors.Is(err, podpiska.ErrNeOplata):
@@ -169,8 +184,43 @@ func (s *Sluzhba) oplatil(ctx context.Context) {
 	defer o.zamok.Unlock()
 	o.otpravka = itog
 	if err == nil && baza == o.baza {
-		o.info, o.kogda = platyashchemu(info), time.Now()
+		o.primenit(info)
+		// Новая заявка: прежние итоги (принята, отказ) уже не про неё.
+		o.prinyata = false
 	}
+}
+
+// prinyataSrok — сколько «Оплата принята» держится, если шторку не закрывали.
+const prinyataSrok = 10 * time.Minute
+
+// primenit — новый ответ /oplata (замок держит вызывающий): запомнить, а
+// заодно заметить продление ждущей заявки и снять отказ при выросшем сроке.
+func (o *oplataSost) primenit(info *podpiska.Oplata) {
+	staroe := o.info
+	info = platyashchemu(info)
+	if info != nil && staroe != nil && staroe.Zhdet && !info.Zhdet && info.SrokUnix > staroe.SrokUnix {
+		o.prinyata, o.prinyataDo = true, time.Now().Add(prinyataSrok)
+	}
+	if info != nil && info.Zhdet {
+		o.prinyata = false
+	}
+	if info == nil || !info.Otkaz {
+		o.srokPriOtkaze = 0
+	} else {
+		if o.srokPriOtkaze == 0 {
+			o.srokPriOtkaze = info.SrokUnix
+		}
+		if info.SrokUnix > o.srokPriOtkaze {
+			kopiya := *info
+			kopiya.Otkaz = false
+			info = &kopiya
+		}
+	}
+	// «Уже отправлено» живёт, пока заявка ждёт; закрытая — про неё уже не надо.
+	if staroe != nil && staroe.Zhdet && info != nil && !info.Zhdet && o.otpravka == "uzhe" {
+		o.otpravka = ""
+	}
+	o.info, o.kogda = info, time.Now()
 }
 
 // oplataRuchka — GET /api/oplata[?sila=1]: окно на экране; спросить сервер,
@@ -182,6 +232,7 @@ func (s *Sluzhba) oplataRuchka(w http.ResponseWriter, r *http.Request) {
 		if s.oplata.otpravka != "idet" {
 			s.oplata.otpravka = ""
 		}
+		s.oplata.prinyata = false
 		s.oplata.zamok.Unlock()
 	} else {
 		ctx, otmena := context.WithTimeout(r.Context(), 25*time.Second)

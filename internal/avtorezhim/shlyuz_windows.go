@@ -3,6 +3,7 @@
 package avtorezhim
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"sort"
@@ -77,10 +78,7 @@ func MakiShlyuzov() ([]string, error) {
 		}
 		maki = append(maki, mak)
 	}
-	if len(maki) == 0 {
-		return nil, fmt.Errorf("ни один шлюз не опознан: %s", strings.Join(bedy, "; "))
-	}
-	return maki, nil
+	return itogChteniya(maki, bedy)
 }
 
 // shlyuzIntrfeysa — шлюз и индекс интерфейса, на котором он найден.
@@ -319,6 +317,11 @@ func makSoseda(adres string, indeks uint32) (string, error) {
 	if err == nil {
 		return mak, nil
 	}
+	if errors.Is(err, errSosedBezAdresa) {
+		// Запись уже есть и Windows разрешает её сама — второй запрос
+		// разрешения ничего не ускорит, а заход ждал бы его секунды.
+		return "", err
+	}
 	if e := razreshitSoseda(adres, indeks); e != nil {
 		return "", fmt.Errorf("%w; разрешить не вышло: %v", err, e)
 	}
@@ -354,6 +357,12 @@ func iskatSoseda(adres string, indeks uint32) (string, error) {
 		}
 		if stroka.PhysicalAddrLen == 0 {
 			return "", fmt.Errorf("сосед %s есть в таблице, но без аппаратного адреса", adres)
+		}
+		if nulevoyMak(stroka.PhysicalAddress[:stroka.PhysicalAddrLen]) {
+			// ПК 01-6 после сна (журналы 18.10–28.11.2026): строка соседа
+			// уже есть, адрес в ней — нули. Прочитанные как номер, нули
+			// давали «не домашний» посреди дома и подъём туннеля на 1–3 с.
+			return "", fmt.Errorf("сосед %s: %w", adres, errSosedBezAdresa)
 		}
 		return makStrokoy(stroka.PhysicalAddress[:stroka.PhysicalAddrLen]), nil
 	}
