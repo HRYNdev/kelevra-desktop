@@ -19,7 +19,11 @@ import (
 // расширением AppIndicator. Пузыря с кликом там нет — обновление ставится
 // пунктом меню «Обновить до X», как второй путь на Windows.
 
-//go:embed znachok-64.png
+// Картинка — кадр 32 px из того же рисунка, что znachok.ico
+// (znachok_iz_kanona.py): панель ужимает её до 16–24 px, и с 32 кольцо
+// остаётся ровным; с 64 оно истончалось до пикселя.
+//
+//go:embed znachok-32.png
 var znachokTreyaPNG []byte
 
 var (
@@ -53,6 +57,8 @@ func zapustitTrey(vyhod chan<- struct{}) {
 				case <-otkr.ClickedCh:
 					otkrytOknoIzTreya()
 				case <-vyh.ClickedCh:
+					log.Printf("трей: «Выход» из меню")
+					zakrytOknaPriVyhode()
 					select {
 					case vyhod <- struct{}{}:
 					default:
