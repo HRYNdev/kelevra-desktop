@@ -79,12 +79,37 @@ func zamenitOknaProshloyVersii() {
 		return
 	}
 	log.Printf("значок: окна прошлой версии после обновления (pid %v) — закрываю и открываю окно новой", proshlye)
-	for _, pid := range proshlye {
+	zakrytOkna(proshlye)
+	if _, nyneshnie := oknaKelevra(); len(nyneshnie) > 0 {
+		log.Printf("значок: окно новой версии уже открыто (pid %v)", nyneshnie)
+		return
+	}
+	otkrytOknoIzTreya()
+}
+
+// zakrytOknaPriVyhode — «Выход» из значка закрывает и окна Kelevra этого
+// человека. Окно на Linux — отдельный процесс в своей сессии
+// (zapustitOknoOtdelno), и без этого после «Выход» оно оставалось на экране
+// (жалоба 01.12.2026, ноут на GNOME). Туннель по-прежнему держит служба:
+// выход из значка защиту не снимает (zhitZnachkom).
+func zakrytOknaPriVyhode() {
+	proshlye, nyneshnie := oknaKelevra()
+	vse := append(proshlye, nyneshnie...)
+	if len(vse) == 0 {
+		return
+	}
+	log.Printf("значок: «Выход» — закрываю окна Kelevra (pid %v)", vse)
+	zakrytOkna(vse)
+}
+
+// zakrytOkna — SIGTERM, до 3 с на уход, оставшимся SIGKILL.
+func zakrytOkna(pids []int) {
+	for _, pid := range pids {
 		_ = syscall.Kill(pid, syscall.SIGTERM)
 	}
 	for i := 0; i < 30; i++ {
 		zhivye := 0
-		for _, pid := range proshlye {
+		for _, pid := range pids {
 			if syscall.Kill(pid, 0) == nil {
 				zhivye++
 			}
@@ -94,12 +119,7 @@ func zamenitOknaProshloyVersii() {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	for _, pid := range proshlye {
+	for _, pid := range pids {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
 	}
-	if _, nyneshnie := oknaKelevra(); len(nyneshnie) > 0 {
-		log.Printf("значок: окно новой версии уже открыто (pid %v)", nyneshnie)
-		return
-	}
-	otkrytOknoIzTreya()
 }
